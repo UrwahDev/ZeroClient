@@ -1,0 +1,102 @@
+{
+  "name": "zeroclient",
+  "version": "1.0.1",
+  "description": "ZeroClient Minecraft launcher",
+  "productName": "ZeroClient",
+  "private": true,
+  "author": "Urwah",
+  "main": "electron/main.cjs",
+  "scripts": {
+    "dev": "next dev",
+    "electron": "electron electron/main.cjs",
+    "electron:dev": "concurrently -k \"next dev -H 127.0.0.1 -p 3000\" \"wait-on -t 60000 http-get://127.0.0.1:3000/api/health && electron electron/main.cjs --renderer-url=http://127.0.0.1:3000\"",
+    "electron:preview": "npm run build && concurrently -k \"next start -H 127.0.0.1 -p 3000\" \"wait-on -t 60000 http-get://127.0.0.1:3000/api/health && electron electron/main.cjs --renderer-url=http://127.0.0.1:3000\"",
+    "build": "next build",
+    "build:package-renderer": "set NEXT_OUTPUT_MODE=export&& next build",
+    "icon:win": "node scripts/make-icon.mjs",
+    "package": "npm run icon:win && npm run build:package-renderer && electron-builder --win portable --config.directories.output=dist",
+    "dist": "npm run icon:win && npm run build:package-renderer && electron-builder --win nsis portable --config.directories.output=dist",
+    "start": "next start",
+    "lint": "eslint .",
+    "test": "node --test tests/*.test.mjs",
+    "typecheck": "tsc --noEmit"
+  },
+  "build": {
+    "appId": "com.zeroclient.launcher",
+    "productName": "ZeroClient",
+    "copyright": "Copyright © 2026 Urwah",
+    "directories": {
+      "buildResources": "build",
+      "output": "dist"
+    },
+    "files": [
+      "electron/**/*",
+      "out/**/*",
+      "package.json",
+      "!node_modules/register-scheme/**/*"
+    ],
+    "extraMetadata": {
+      "main": "electron/main.cjs"
+    },
+    "asar": true,
+    "win": {
+      "icon": "build/icon.ico",
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "ZeroClient"
+    },
+    "npmRebuild": false
+  },
+  "dependencies": {
+    "adm-zip": "^0.6.1",
+    "discord-rpc": "^4.0.1"
+  },
+  "devDependencies": {
+    "@supabase/supabase-js": "^2.117.2",
+    "@tailwindcss/postcss": "4.1.17",
+    "@types/adm-zip": "^0.5.8",
+    "@types/node": "22.19.15",
+    "@types/pg": "8.18.0",
+    "@types/react": "19.2.14",
+    "@types/react-dom": "19.2.3",
+    "concurrently": "^10.0.5",
+    "dotenv": "17.3.1",
+    "drizzle-kit": "^0.31.11",
+    "drizzle-orm": "0.45.2",
+    "electron": "^44.4.5",
+    "electron-builder": "^26.15.3",
+    "eslint": "9.39.4",
+    "eslint-config-next": "16.2.6",
+    "framer-motion": "^13.4.4",
+    "lucide-react": "^1.48.0",
+    "next": "^16.3.6",
+    "pg": "8.20.0",
+    "png-to-ico": "^3.0.2",
+    "postcss": "^8.5.28",
+    "react": "19.2.6",
+    "react-dom": "19.2.6",
+    "skinview3d": "^3.4.2",
+    "tailwindcss": "4.1.17",
+    "three": "^0.186.1",
+    "typescript": "5.9.3",
+    "wait-on": "^9.1.0"
+  }
+}

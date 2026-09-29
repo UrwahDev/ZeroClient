@@ -1,0 +1,130 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self' data:; img-src 'self' data:; style-src 'unsafe-inline'; script-src 'unsafe-inline';" />
+    <title>Logs Page</title>
+    <style>
+      * { box-sizing: border-box; }
+      html, body { width: 100%; height: 100%; overflow: hidden; }
+      body { margin: 0; background: #090a0f; color: #eef2ff; font-family: Inter, Segoe UI, Arial, sans-serif; user-select: none; }
+      button, input { -webkit-app-region: no-drag; }
+      .shell { display: grid; grid-template-columns: 80px minmax(640px, 820px) 1fr; height: 100vh; background: #090a0f; }
+      .rail { display: flex; flex-direction: column; align-items: center; gap: 28px; padding: 54px 0 28px; background: #0d0e14; border-right: 1px solid rgba(255,255,255,.03); }
+      .rail .active { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 10px; background: #f4f7ff; color: #11131a; box-shadow: 0 10px 24px rgba(255,255,255,.08); }
+      svg { width: 17px; height: 17px; stroke: currentColor; stroke-width: 2.4; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+      .rail .spacer { flex: 1; width: 30px; border-bottom: 1px solid rgba(255,255,255,.12); }
+      .rail .close { position: relative; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 999px; border: 2px solid #e1424f; color: #e1424f; background: transparent; cursor: pointer; }
+      .rail .close svg { width: 14px; height: 14px; }
+      .rail .close:hover:after { content: "Close game"; position: absolute; left: 50%; bottom: 34px; transform: translateX(-50%); width: max-content; max-width: 86px; white-space: nowrap; border-radius: 7px; background: #1f2028; color: #fff; padding: 5px 7px; font: 800 10px Inter, sans-serif; box-shadow: 0 10px 20px rgba(0,0,0,.35); pointer-events: none; }
+      .workspace { padding: 36px 0 0; }
+      .crumbs { position: fixed; top: 14px; left: 16px; right: 112px; z-index: 3; color: #dfe5ff; font-size: 12px; font-weight: 700; -webkit-app-region: drag; }
+      .window-actions { position: fixed; top: 8px; right: 10px; z-index: 3; display: flex; gap: 4px; color: #fff; }
+      .window-action { display: grid; place-items: center; width: 30px; height: 28px; border: 0; background: transparent; color: #fff; border-radius: 6px; cursor: pointer; }
+      .window-action:hover { background: rgba(255,255,255,.08); }
+      .window-action.close-window:hover { background: rgba(199,24,37,.8); }
+      .panel { height: calc(100vh - 36px); padding: 16px; border-radius: 8px 8px 0 0; background: #12131b; }
+      .toolbar { display: grid; grid-template-columns: 92px 1fr 44px 44px 44px; gap: 8px; margin-bottom: 12px; }
+      .select, .search, .tool { height: 44px; border: 0; border-radius: 11px; background: #242531; color: #eef2ff; font: 700 13px Inter, Segoe UI, sans-serif; }
+      .select { display: flex; align-items: center; justify-content: center; }
+      .search { padding: 0 16px; color: #dfe5ff; outline: 0; user-select: text; }
+      .search::placeholder { color: #b8c1df; opacity: 1; }
+      .tool { display: grid; place-items: center; color: #ced3e0; cursor: pointer; }
+      .tool:disabled { cursor: default; opacity: .6; }
+      .tool:not(:disabled):hover, .search:focus { background: #2b2d3a; }
+      .console { position: relative; height: calc(100vh - 144px); overflow: hidden; border-radius: 7px; background: #000; box-shadow: inset 0 0 0 1px rgba(255,255,255,.025); }
+      #empty { pointer-events: none; position: absolute; inset: 0; display: grid; place-items: center; color: #d9e5ff; font: 500 14px Consolas, "JetBrains Mono", monospace; letter-spacing: .08em; }
+      #log { height: 100%; overflow: auto; padding: 14px 26px 22px 12px; font: 15px/1.45 Consolas, "JetBrains Mono", monospace; user-select: text; scrollbar-color: #272a34 transparent; }
+      .live { pointer-events: none; position: absolute; top: 9px; right: 9px; display: inline-flex; align-items: center; gap: 8px; height: 33px; padding: 0 14px; border-radius: 10px; background: rgba(120,14,20,.85); color: #ff5963; font: 900 15px Inter, sans-serif; }
+      .live:before { content: ""; width: 11px; height: 11px; border-radius: 999px; background: #ff4658; box-shadow: 0 0 18px rgba(255,70,88,.65); }
+      .line { padding: 9px 0; border-bottom: 1px solid rgba(255,255,255,.08); color: #00bfff; white-space: pre-wrap; overflow-wrap: anywhere; }
+      .time { color: #00d5ff; margin-right: 10px; }
+      .phase { color: #ff5963; margin-right: 8px; font-weight: 900; }
+      .failed { color: #ff5963; }
+      .complete { color: #69ffb5; }
+      .side-mark { pointer-events: none; display: grid; place-items: center; opacity: .18; min-width: 260px; }
+      .side-mark img { width: min(24vw, 300px); height: auto; filter: grayscale(1) brightness(.9); }
+      #bar { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: rgba(255,255,255,.07); }
+      #fill { height: 100%; width: 0%; background: linear-gradient(90deg,#ff6a73,#c71825); transition: width .2s ease; }
+    </style>
+  </head>
+  <body>
+    <div class="crumbs" id="crumbs">Mission Control / ZeroClient with Fabric</div>
+    <div class="window-actions">
+      <button class="window-action" id="minimize" aria-label="Minimize"><svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button>
+      <button class="window-action" id="maximize" aria-label="Maximize"><svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="1.5"/></svg></button>
+      <button class="window-action close-window" id="closeWindow" aria-label="Close logs"><svg viewBox="0 0 24 24"><path d="M6 6l12 12"/><path d="M18 6L6 18"/></svg></button>
+    </div>
+    <div class="shell">
+      <aside class="rail">
+        <div class="active"><svg viewBox="0 0 24 24"><path d="M4 7h8"/><path d="M4 12h12"/><path d="M4 17h8"/></svg></div>
+        <div class="spacer"></div>
+        <button class="close" id="closeGame" aria-label="Close game"><svg viewBox="0 0 24 24"><path d="M6 6l12 12"/><path d="M18 6L6 18"/></svg></button>
+      </aside>
+      <section class="workspace">
+        <div class="panel">
+          <div class="toolbar">
+            <div class="select">Latest</div>
+            <input id="search" class="search" placeholder="Search logs..." />
+            <button class="tool" disabled aria-label="Upload disabled"><svg viewBox="0 0 24 24"><path d="M12 16V4"/><path d="M7 9l5-5 5 5"/><path d="M5 20h14"/></svg></button>
+            <button class="tool" id="openLogs" aria-label="Open logs folder"><svg viewBox="0 0 24 24"><path d="M4 7a2 2 0 0 1 2-2h5l2 2h5a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/></svg></button>
+            <button class="tool" id="settings" aria-label="Settings"><svg viewBox="0 0 24 24"><path d="M12 15.5A3.5 3.5 0 1 0 12 8a3.5 3.5 0 0 0 0 7.5Z"/><path d="M19.4 15a1.8 1.8 0 0 0 .36 1.98l.04.04a2.1 2.1 0 1 1-2.97 2.97l-.04-.04A1.8 1.8 0 0 0 14.8 19.6a1.8 1.8 0 0 0-1.08 1.65V21.4a2.1 2.1 0 1 1-4.2 0v-.06A1.8 1.8 0 0 0 8.4 19.7a1.8 1.8 0 0 0-1.98.36l-.04.04a2.1 2.1 0 1 1-2.97-2.97l.04-.04A1.8 1.8 0 0 0 3.8 15.1a1.8 1.8 0 0 0-1.65-1.08H2.1a2.1 2.1 0 1 1 0-4.2h.06A1.8 1.8 0 0 0 3.8 8.7a1.8 1.8 0 0 0-.36-1.98l-.04-.04a2.1 2.1 0 1 1 2.97-2.97l.04.04A1.8 1.8 0 0 0 8.4 4.1a1.8 1.8 0 0 0 1.08-1.65V2.4a2.1 2.1 0 1 1 4.2 0v.06A1.8 1.8 0 0 0 14.8 4.1a1.8 1.8 0 0 0 1.98-.36l.04-.04a2.1 2.1 0 1 1 2.97 2.97l-.04.04A1.8 1.8 0 0 0 19.4 8.7a1.8 1.8 0 0 0 1.65 1.08h.06a2.1 2.1 0 1 1 0 4.2h-.06A1.8 1.8 0 0 0 19.4 15Z"/></svg></button>
+          </div>
+          <main class="console">
+            <div id="empty">Launching...</div>
+            <div class="live">Live</div>
+            <div id="log"></div>
+            <div id="bar"><div id="fill"></div></div>
+          </main>
+        </div>
+      </section>
+      <aside class="side-mark"><img src="../public/pera/zero-logo.png" alt="" /></aside>
+    </div>
+    <script>
+      const log = document.getElementById("log");
+      const fill = document.getElementById("fill");
+      const empty = document.getElementById("empty");
+      const search = document.getElementById("search");
+      const crumbs = document.getElementById("crumbs");
+      const lines = [];
+      function escapeHtml(value) {
+        return String(value).replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
+      }
+      function applySearch() {
+        const query = search.value.trim().toLowerCase();
+        for (const div of lines) div.style.display = !query || div.dataset.text.includes(query) ? "" : "none";
+      }
+      function add(update) {
+        if (!update) return;
+        if (typeof update.progress === "number") fill.style.width = Math.max(0, Math.min(100, update.progress)) + "%";
+        const textLines = update.logs && update.logs.length ? update.logs : [update.message || update.currentFile].filter(Boolean);
+        for (const text of textLines) {
+          empty.style.display = "none";
+          const div = document.createElement("div");
+          div.className = "line " + (update.phase === "failed" ? "failed" : update.phase === "complete" ? "complete" : "");
+          div.dataset.text = String(text).toLowerCase();
+          div.innerHTML = '<span class="time">' + new Date().toLocaleTimeString("en-GB") + '</span>'
+            + (update.phase ? '<span class="phase">' + escapeHtml(update.phase) + '</span>' : '')
+            + escapeHtml(text);
+          log.appendChild(div);
+          lines.push(div);
+        }
+        applySearch();
+        log.scrollTop = log.scrollHeight;
+      }
+      search.addEventListener("input", applySearch);
+      document.getElementById("minimize").addEventListener("click", () => window.zeroLogs.minimize());
+      document.getElementById("maximize").addEventListener("click", () => window.zeroLogs.maximize());
+      document.getElementById("closeWindow").addEventListener("click", () => window.zeroLogs.closeWindow());
+      document.getElementById("openLogs").addEventListener("click", () => window.zeroLogs.openLogsFolder());
+      document.getElementById("settings").addEventListener("click", () => window.zeroLogs.focusSettings());
+      document.getElementById("closeGame").addEventListener("click", () => window.zeroLogs.closeGame());
+      window.zeroLogs.onInit((info) => {
+        const name = info && info.profileName ? info.profileName : "ZeroClient";
+        crumbs.textContent = "Mission Control / " + name + " with Fabric";
+        add({ message: "Preparing " + name });
+      });
+      window.zeroLogs.onUpdate(add);
+    </script>
+  </body>
+</html>

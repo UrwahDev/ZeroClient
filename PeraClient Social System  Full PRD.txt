@@ -1,0 +1,3581 @@
+# PeraClient Social System — Full PRD
+
+## 1. Product Name
+
+**PeraClient Social**
+
+Core features:
+
+- PeraClient Account
+- Register / Login
+- User Profiles
+- Friend Requests
+- Friends List
+- Realtime Chat
+- Online Presence
+- In-Game Status
+- Voice Calls
+- Notifications
+- Block / Unfriend
+- Supabase Backend
+- WebRTC Voice
+- Qt 6 / C++ Client Integration
+
+---
+
+# 2. Main Goal
+
+PeraClient ko sirf Minecraft launcher nahi rehna chahiye.
+
+Launcher ke andar ek built-in social system ho jahan users:
+
+```text
+Register
+Login
+Find Players
+Send Friend Requests
+Accept / Decline Requests
+Chat Realtime
+See Online Status
+See In-Game Status
+Voice Call
+Block Users
+Remove Friends
+```
+
+kar saken.
+
+Social system launcher ke existing premium UI ke andar naturally integrate hona chahiye.
+
+---
+
+# 3. Existing Technology
+
+Current client:
+
+```text
+Application:
+PeraClient
+
+Frontend/Desktop:
+Qt 6.8.x
+C++
+
+Platform:
+Windows
+
+Minecraft Launcher:
+PeraClient
+
+Backend:
+Supabase
+
+Voice:
+WebRTC
+
+Realtime:
+Supabase Realtime
+
+Database:
+PostgreSQL through Supabase
+
+TURN/STUN:
+coturn / WebRTC compatible STUN-TURN server
+```
+
+---
+
+# 4. High Level Architecture
+
+```text
+                    PERACLIENT
+                        │
+              ┌─────────┴─────────┐
+              │                   │
+         Qt 6 / C++           Minecraft
+              │
+              │
+       Supabase Client
+              │
+ ┌────────────┼─────────────────────┐
+ │            │                     │
+ ▼            ▼                     ▼
+Auth       Database              Realtime
+ │            │                     │
+ │            │                     ├─ Messages
+ │            │                     ├─ Friend Requests
+ │            │                     ├─ Presence
+ │            │                     └─ Call Signaling
+ │            │
+ │            ▼
+ │       PostgreSQL
+ │
+ ▼
+Pera Account
+
+
+VOICE
+
+Player A
+   │
+   ├── WebRTC ────────────── Player B
+   │
+   └── Supabase Signaling
+```
+
+Important:
+
+**Supabase will not transport actual voice audio.**
+
+Supabase will only handle:
+
+```text
+call request
+offer
+answer
+ICE candidate
+call ended
+```
+
+Actual audio:
+
+```text
+Player A ← WebRTC → Player B
+```
+
+---
+
+# 5. Application Startup Flow
+
+Launcher start flow:
+
+```text
+PeraClient Starts
+       │
+       ▼
+Check saved session
+       │
+  ┌────┴────┐
+  │         │
+Valid     Invalid
+  │         │
+  ▼         ▼
+Home      Auth Page
+            │
+        ┌───┴────┐
+        │        │
+      Login   Register
+```
+
+After successful authentication:
+
+```text
+Auth
+ ↓
+Load Profile
+ ↓
+Connect Realtime
+ ↓
+Set Presence = Online
+ ↓
+Open Home
+```
+
+---
+
+# 6. First Launch Authentication Screen
+
+The launcher should show authentication before opening Home if no session exists.
+
+## UI
+
+```text
+┌────────────────────────────────────────────┐
+│                                            │
+│              PERACLIENT                    │
+│                                            │
+│          Welcome to PeraClient             │
+│                                            │
+│ Email                                      │
+│ [____________________________________]     │
+│                                            │
+│ Password                                   │
+│ [____________________________________] 👁  │
+│                                            │
+│             [ LOGIN ]                      │
+│                                            │
+│ Forgot Password?                           │
+│                                            │
+│ Don't have an account?                     │
+│ Create Account                             │
+│                                            │
+└────────────────────────────────────────────┘
+```
+
+Use existing:
+
+```text
+dark background
+red theme
+rounded cards
+premium spacing
+PeraClient logo
+```
+
+No generic Qt appearance.
+
+---
+
+# 7. Registration
+
+Registration fields:
+
+```text
+Username
+Email
+Password
+Confirm Password
+```
+
+Optional later:
+
+```text
+Display Name
+Minecraft Username
+```
+
+## Username requirements
+
+```text
+3–20 characters
+letters
+numbers
+underscore
+```
+
+Recommended regex:
+
+```regex
+^[A-Za-z0-9_]{3,20}$
+```
+
+Username must be unique.
+
+Examples:
+
+```text
+UG_PlayzZ
+Urwah
+Steve2009
+```
+
+Invalid:
+
+```text
+ab
+hello world
+@player
+```
+
+---
+
+# 8. Registration Flow
+
+```text
+Enter details
+   ↓
+Validate locally
+   ↓
+Supabase Auth Sign Up
+   ↓
+Auth user created
+   ↓
+Create public profile
+   ↓
+Save session
+   ↓
+Connect Realtime
+   ↓
+Home Page
+```
+
+---
+
+# 9. Login
+
+Fields:
+
+```text
+Email
+Password
+```
+
+Future option:
+
+```text
+Username + password
+```
+
+but V1 should use:
+
+```text
+Email + Password
+```
+
+Login flow:
+
+```text
+Login
+ ↓
+Supabase Auth
+ ↓
+Receive access token
+ ↓
+Receive refresh token
+ ↓
+Store session securely
+ ↓
+Load profile
+ ↓
+Home
+```
+
+---
+
+# 10. Session Persistence
+
+Users should not have to login every launcher start.
+
+Store:
+
+```text
+access token
+refresh token
+expiry
+user UUID
+```
+
+Prefer Windows Credential Manager or encrypted local storage.
+
+Avoid storing:
+
+```text
+plaintext password
+```
+
+On startup:
+
+```text
+check session
+ ↓
+refresh if expired
+ ↓
+continue automatically
+```
+
+---
+
+# 11. Supabase Auth
+
+Use Supabase Auth for:
+
+```text
+registration
+login
+session
+logout
+password reset
+email verification
+```
+
+Never create custom password tables.
+
+---
+
+# 12. Database Schema
+
+## profiles
+
+```sql
+profiles
+-----------------------------------------
+id                  uuid primary key
+username            text unique not null
+display_name        text
+avatar_url          text
+minecraft_uuid      text
+minecraft_username  text
+status_message      text
+created_at          timestamptz
+updated_at          timestamptz
+last_seen           timestamptz
+```
+
+`id` must reference:
+
+```text
+auth.users.id
+```
+
+---
+
+# 13. Profile Example
+
+```json
+{
+  "id": "uuid",
+  "username": "UG_PlayzZ",
+  "display_name": "UG_PlayzZ",
+  "minecraft_username": "UG_PlayzZ",
+  "status_message": "Playing PeraClient"
+}
+```
+
+---
+
+# 14. Friend Requests Table
+
+```sql
+friend_requests
+-----------------------------------------
+id              uuid
+sender_id       uuid
+receiver_id     uuid
+status          text
+created_at      timestamptz
+updated_at      timestamptz
+```
+
+Allowed statuses:
+
+```text
+pending
+accepted
+declined
+cancelled
+```
+
+Constraints:
+
+```text
+sender != receiver
+```
+
+Only one active pending request should exist for a user pair.
+
+---
+
+# 15. Friendships Table
+
+Recommended model:
+
+```sql
+friendships
+-----------------------------------------
+id          uuid
+user1_id    uuid
+user2_id    uuid
+created_at  timestamptz
+```
+
+Store one relationship only.
+
+Never create:
+
+```text
+A → B
+B → A
+```
+
+as two rows.
+
+Use canonical ordering:
+
+```text
+smaller UUID = user1
+larger UUID = user2
+```
+
+or handle with DB constraints.
+
+---
+
+# 16. Blocked Users
+
+```sql
+blocks
+-----------------------------------------
+id
+blocker_id
+blocked_id
+created_at
+```
+
+Blocking should:
+
+```text
+remove friendship
+cancel pending requests
+prevent new requests
+prevent messages
+prevent calls
+hide presence
+```
+
+---
+
+# 17. Friends Search
+
+Social page should have search:
+
+```text
+Search players...
+```
+
+Search by:
+
+```text
+username
+```
+
+Possible results:
+
+```text
+UG_PlayzZ
+Urwah
+whoap
+```
+
+Do not expose email address.
+
+---
+
+# 18. Add Friend UI
+
+```text
+┌─────────────────────────────────────┐
+│ ADD FRIEND                          │
+│                                     │
+│ Search username                     │
+│ [ UG_PlayzZ________________ ] 🔍    │
+│                                     │
+│  [avatar] UG_PlayzZ                 │
+│           Online                    │
+│                                     │
+│                     [ ADD FRIEND ]  │
+└─────────────────────────────────────┘
+```
+
+---
+
+# 19. Friend Request Behavior
+
+Player A:
+
+```text
+UG_PlayzZ
+```
+
+sends request to:
+
+```text
+Urwah
+```
+
+Create:
+
+```text
+sender_id = UG_PlayzZ
+receiver_id = Urwah
+status = pending
+```
+
+Urwah instantly gets realtime notification.
+
+---
+
+# 20. Incoming Request UI
+
+```text
+Friend Requests (1)
+
+[avatar] UG_PlayzZ
+
+[ ACCEPT ]     [ DECLINE ]
+```
+
+Accept:
+
+```text
+friend_request.status = accepted
+```
+
+and create:
+
+```text
+friendships row
+```
+
+---
+
+# 21. Duplicate Request Logic
+
+If:
+
+```text
+A → B
+```
+
+already pending,
+
+A cannot send again.
+
+If simultaneously:
+
+```text
+A → B
+B → A
+```
+
+then second request can optionally auto-accept friendship.
+
+Recommended:
+
+```text
+B sends while A→B pending
+    ↓
+Auto accept
+```
+
+---
+
+# 22. Home Page Friends Widget
+
+Keep your existing Home Page layout.
+
+Current:
+
+```text
+FRIENDS                     View More ↗
+
+whoap
+In Launcher
+
+Ender0809
+...
+```
+
+Make this live.
+
+Show maximum:
+
+```text
+3–5 users
+```
+
+Priority:
+
+```text
+Online
+Playing Minecraft
+Recently active
+Offline
+```
+
+---
+
+# 23. Friend Row
+
+Each row:
+
+```text
+Avatar
+Username
+Presence
+Current activity
+```
+
+Example:
+
+```text
+🟢 whoap
+   In Launcher
+```
+
+```text
+🔴 Ender0809
+   Playing Minecraft
+```
+
+```text
+⚫ Urwah
+   Offline
+```
+
+Click row:
+
+```text
+Open Chat
+```
+
+---
+
+# 24. Social Sidebar Page
+
+Add new sidebar entry:
+
+```text
+Social
+```
+
+Recommended sidebar:
+
+```text
+Play
+Profiles
+Servers
+Discover
+Skins
+Social
+Settings
+Accounts
+```
+
+Icon:
+
+```text
+friends/users/chat icon
+```
+
+---
+
+# 25. Social Page Layout
+
+Recommended desktop design:
+
+```text
+┌──────────────────────────────────────────────────────────────┐
+│ SOCIAL                                                      │
+├──────────────────────┬───────────────────────────────────────┤
+│ Friends              │                                       │
+│ Requests (2)         │        Chat Area                      │
+│ Add Friend           │                                       │
+│                      │                                       │
+│ Search...            │                                       │
+│                      │                                       │
+│ 🟢 whoap             │                                       │
+│ 🔴 Ender0809         │                                       │
+│ ⚫ Urwah              │                                       │
+│                      │                                       │
+└──────────────────────┴───────────────────────────────────────┘
+```
+
+---
+
+# 26. Chat Database
+
+```sql
+messages
+-----------------------------------------
+id              uuid
+sender_id       uuid
+receiver_id     uuid
+message         text
+message_type    text
+created_at      timestamptz
+edited_at       timestamptz
+deleted_at      timestamptz
+read_at         timestamptz
+```
+
+---
+
+# 27. Message Types
+
+V1:
+
+```text
+text
+system
+```
+
+Future:
+
+```text
+image
+file
+voice
+game_invite
+```
+
+---
+
+# 28. Text Limits
+
+Recommended:
+
+```text
+Max message = 2000 characters
+```
+
+Do not allow empty messages.
+
+Trim:
+
+```text
+leading spaces
+trailing spaces
+```
+
+---
+
+# 29. Chat UI
+
+```text
+┌─────────────────────────────────────────────┐
+│ ← whoap                              📞 ⋮  │
+│   🟢 Online                                │
+├─────────────────────────────────────────────┤
+│                                             │
+│ Hey                                         │
+│ 10:22 PM                                    │
+│                                             │
+│                             wanna play?      │
+│                             10:23 PM         │
+│                                             │
+├─────────────────────────────────────────────┤
+│ [ + ] [ Message...                   ] [➤] │
+└─────────────────────────────────────────────┘
+```
+
+---
+
+# 30. Message Realtime
+
+When user sends:
+
+```text
+Insert into messages
+```
+
+Supabase Realtime subscribed to:
+
+```text
+messages
+```
+
+Receiver sees message instantly.
+
+No refresh.
+
+---
+
+# 31. Conversation Loading
+
+When chat opens:
+
+Initial:
+
+```text
+latest 50 messages
+```
+
+Older messages:
+
+```text
+Load More
+```
+
+Use pagination.
+
+Never load entire conversation at once.
+
+---
+
+# 32. Message Ordering
+
+Sort:
+
+```text
+created_at ASC
+```
+
+UI should scroll to newest message.
+
+---
+
+# 33. Read Receipts
+
+Message states:
+
+```text
+Sending
+Sent
+Read
+Failed
+```
+
+For own messages:
+
+```text
+✓
+✓✓
+```
+
+or subtle launcher-style status.
+
+When receiver opens conversation:
+
+```text
+read_at = now()
+```
+
+---
+
+# 34. Unread Messages
+
+Maintain unread indicator.
+
+Example:
+
+```text
+FRIENDS
+
+whoap          3
+Ender0809      1
+```
+
+Sidebar Social can show:
+
+```text
+Social  4
+```
+
+---
+
+# 35. Typing Indicator
+
+Realtime event:
+
+```text
+typing_start
+typing_stop
+```
+
+UI:
+
+```text
+whoap is typing...
+```
+
+Do not insert typing events into permanent messages database.
+
+Use Realtime Broadcast.
+
+---
+
+# 36. Presence System
+
+States:
+
+```text
+online
+away
+in_launcher
+in_game
+offline
+```
+
+Recommended simplified UI:
+
+```text
+Online
+Playing Minecraft
+Away
+Offline
+```
+
+---
+
+# 37. Presence Data
+
+Do not constantly update database every second.
+
+Use:
+
+```text
+Supabase Realtime Presence
+```
+
+and store only:
+
+```text
+last_seen
+```
+
+when disconnected.
+
+---
+
+# 38. Presence Payload
+
+Example:
+
+```json
+{
+  "user_id": "uuid",
+  "username": "UG_PlayzZ",
+  "status": "online",
+  "activity": "launcher"
+}
+```
+
+In game:
+
+```json
+{
+  "status": "in_game",
+  "activity": "Minecraft",
+  "version": "1.21.11"
+}
+```
+
+---
+
+# 39. Minecraft Status
+
+On game start:
+
+```text
+status = in_game
+activity = Minecraft
+version = Fabric 1.21.11
+```
+
+Friend sees:
+
+```text
+UG_PlayzZ
+Playing Minecraft
+Fabric 1.21.11
+```
+
+After game closes:
+
+```text
+status = online
+activity = launcher
+```
+
+---
+
+# 40. Minecraft Server Presence
+
+Future enhancement:
+
+```text
+Playing Hypixel
+mc.hypixel.net
+```
+
+But V1 can just say:
+
+```text
+Playing Minecraft
+```
+
+---
+
+# 41. Last Seen
+
+When user disconnects:
+
+```sql
+last_seen = now()
+```
+
+UI:
+
+```text
+Last seen 5 minutes ago
+```
+
+Possible privacy setting later:
+
+```text
+Everyone
+Friends
+Nobody
+```
+
+---
+
+# 42. Voice Call Feature
+
+Calls should only be available between friends.
+
+Header:
+
+```text
+whoap                   📞
+```
+
+Click call:
+
+```text
+Start voice call
+```
+
+---
+
+# 43. Call States
+
+```text
+idle
+calling
+ringing
+connecting
+connected
+ended
+declined
+busy
+failed
+```
+
+---
+
+# 44. Incoming Call
+
+```text
+┌─────────────────────────────┐
+│                             │
+│          whoap              │
+│                             │
+│    Incoming Voice Call      │
+│                             │
+│ [ DECLINE ]    [ ACCEPT ]   │
+│                             │
+└─────────────────────────────┘
+```
+
+---
+
+# 45. Active Call UI
+
+```text
+┌─────────────────────────────┐
+│                             │
+│          whoap              │
+│        🟢 Connected         │
+│                             │
+│          00:04:28           │
+│                             │
+│   🎤       🔊       📞      │
+│  Mute    Output     End     │
+│                             │
+└─────────────────────────────┘
+```
+
+---
+
+# 46. Voice Controls
+
+V1:
+
+```text
+Mute microphone
+Unmute microphone
+End call
+Select microphone
+Select output device
+Volume
+```
+
+Possible later:
+
+```text
+Noise suppression
+Echo cancellation
+Automatic gain control
+```
+
+---
+
+# 47. WebRTC Architecture
+
+```text
+Player A
+  │
+  │ Call request
+  ▼
+Supabase Realtime
+  │
+  ▼
+Player B
+  │
+ Accept
+  │
+  ▼
+WebRTC negotiation
+```
+
+Exchange:
+
+```text
+SDP offer
+SDP answer
+ICE candidates
+```
+
+Then:
+
+```text
+A ═════ audio stream ═════ B
+```
+
+---
+
+# 48. Call Signaling Table
+
+Optional persistent table:
+
+```sql
+calls
+-----------------------------------------
+id
+caller_id
+receiver_id
+status
+created_at
+answered_at
+ended_at
+```
+
+Realtime negotiation itself should preferably use:
+
+```text
+Realtime Broadcast
+```
+
+instead of permanently storing every ICE candidate.
+
+---
+
+# 49. Call History
+
+Future or V1 optional:
+
+```text
+Outgoing call
+Incoming call
+Missed call
+Duration
+Timestamp
+```
+
+Can store in:
+
+```sql
+calls
+```
+
+---
+
+# 50. STUN
+
+WebRTC uses STUN to find public network details.
+
+Example architecture:
+
+```text
+WebRTC
+  │
+ STUN
+```
+
+---
+
+# 51. TURN
+
+TURN is mandatory for reliable production calling.
+
+Some networks cannot establish direct P2P.
+
+Fallback:
+
+```text
+Player A
+   │
+ TURN server
+   │
+Player B
+```
+
+Recommended:
+
+```text
+coturn
+```
+
+hosted on VPS.
+
+---
+
+# 52. TURN Credentials
+
+Do not hardcode permanent unrestricted TURN credentials.
+
+Prefer:
+
+```text
+time-limited credentials
+```
+
+generated by backend.
+
+---
+
+# 53. Supabase Tables Overview
+
+Core:
+
+```text
+profiles
+friend_requests
+friendships
+blocks
+messages
+calls
+```
+
+Optional:
+
+```text
+notifications
+user_settings
+reports
+```
+
+---
+
+# 54. Notifications
+
+Types:
+
+```text
+friend_request
+friend_accepted
+new_message
+incoming_call
+missed_call
+```
+
+Launcher toast:
+
+```text
+┌─────────────────────────────┐
+│ whoap sent you a message    │
+│ Wanna play?                 │
+└─────────────────────────────┘
+```
+
+---
+
+# 55. Windows Notifications
+
+Optional later:
+
+```text
+Windows toast notifications
+```
+
+when launcher is minimized.
+
+---
+
+# 56. Notifications Table
+
+Optional:
+
+```sql
+notifications
+-----------------------------------------
+id
+user_id
+type
+actor_id
+data jsonb
+is_read
+created_at
+```
+
+---
+
+# 57. Context Menu
+
+Right-click friend:
+
+```text
+Message
+Voice Call
+View Profile
+Remove Friend
+Block
+```
+
+---
+
+# 58. User Profile Popup
+
+```text
+┌───────────────────────────┐
+│        [Skin Head]        │
+│                           │
+│        UG_PlayzZ          │
+│        🟢 Online          │
+│                           │
+│ Minecraft: UG_PlayzZ      │
+│                           │
+│ [ MESSAGE ]   [ CALL ]    │
+└───────────────────────────┘
+```
+
+---
+
+# 59. Minecraft Avatar
+
+If Minecraft UUID exists:
+
+show Minecraft head.
+
+Otherwise:
+
+```text
+default PeraClient avatar
+```
+
+Possible API later for skin rendering.
+
+---
+
+# 60. Account Settings
+
+Add:
+
+```text
+Account
+Privacy
+Voice
+Notifications
+```
+
+---
+
+# 61. Account Settings
+
+```text
+Username
+Display Name
+Email
+Password
+Minecraft account
+Logout
+```
+
+Username changes can have cooldown:
+
+```text
+30 days
+```
+
+optional.
+
+---
+
+# 62. Voice Settings
+
+```text
+Input Device
+Output Device
+
+Microphone Volume
+Speaker Volume
+
+Test Microphone
+```
+
+---
+
+# 63. Privacy Settings
+
+Later:
+
+```text
+Who can send me friend requests?
+Everyone
+Friends of Friends
+Nobody
+```
+
+```text
+Who can call me?
+Friends
+Nobody
+```
+
+---
+
+# 64. Notifications Settings
+
+```text
+Friend Requests      ON/OFF
+Messages             ON/OFF
+Voice Calls          ON/OFF
+Sounds               ON/OFF
+Desktop Notifications ON/OFF
+```
+
+---
+
+# 65. Blocking Behavior
+
+When A blocks B:
+
+B cannot:
+
+```text
+find detailed A profile
+send A request
+message A
+call A
+see A presence
+```
+
+Existing friendship removed.
+
+---
+
+# 66. Unfriend
+
+Confirmation modal:
+
+```text
+Remove whoap from friends?
+
+[ CANCEL ] [ REMOVE ]
+```
+
+Do not automatically delete old messages unless explicitly designed.
+
+Recommended:
+
+keep history but disable new messaging until friendship restored.
+
+---
+
+# 67. Supabase Row Level Security
+
+This is critical.
+
+Enable RLS on every social table.
+
+---
+
+# 68. Profiles RLS
+
+Authenticated users can:
+
+```text
+read public profile info
+```
+
+User can only update:
+
+```text
+own profile
+```
+
+Policy concept:
+
+```sql
+auth.uid() = id
+```
+
+---
+
+# 69. Messages RLS
+
+Read:
+
+```text
+sender_id = auth.uid()
+OR
+receiver_id = auth.uid()
+```
+
+Insert:
+
+```text
+sender_id = auth.uid()
+```
+
+Additionally validate friendship.
+
+---
+
+# 70. Friend Request RLS
+
+Insert:
+
+```text
+sender_id = auth.uid()
+```
+
+Read:
+
+```text
+sender_id = auth.uid()
+OR
+receiver_id = auth.uid()
+```
+
+Update:
+
+Receiver can:
+
+```text
+accept
+decline
+```
+
+Sender can:
+
+```text
+cancel
+```
+
+---
+
+# 71. Friendship RLS
+
+Only members of friendship can read row.
+
+```text
+user1_id = auth.uid()
+OR
+user2_id = auth.uid()
+```
+
+Friend creation should ideally happen through:
+
+```text
+database function
+RPC
+```
+
+after accepted request.
+
+---
+
+# 72. Never Put Service Role Key in Launcher
+
+Absolutely do not ship:
+
+```text
+service_role key
+```
+
+inside:
+
+```text
+.exe
+config
+resources
+source
+```
+
+Anyone can extract it.
+
+Client gets only:
+
+```text
+Supabase project URL
+public anon/publishable key
+```
+
+RLS handles authorization.
+
+---
+
+# 73. Sensitive Operations
+
+Use server-side functions for things such as:
+
+```text
+accept friend request
+create friendship
+remove friendship
+block user
+TURN credentials
+moderation
+```
+
+Could use:
+
+```text
+Supabase Edge Functions
+PostgreSQL RPC
+```
+
+---
+
+# 74. Rate Limiting
+
+Prevent spam.
+
+Examples:
+
+Friend requests:
+
+```text
+10/min
+50/day
+```
+
+Messages:
+
+```text
+20 messages / 10 sec
+```
+
+Search:
+
+```text
+reasonable per-user limits
+```
+
+Calls:
+
+```text
+prevent repeated call spam
+```
+
+---
+
+# 75. Message Security
+
+Messages should be escaped before displaying.
+
+Never interpret user text as:
+
+```text
+HTML
+JavaScript
+rich executable markup
+```
+
+Qt text rendering must prevent injection.
+
+---
+
+# 76. Link Handling
+
+If clickable links added:
+
+show warning before opening external URL.
+
+Example:
+
+```text
+Open this external website?
+```
+
+---
+
+# 77. Content Limits
+
+Recommended:
+
+Username:
+
+```text
+20 chars
+```
+
+Display name:
+
+```text
+32 chars
+```
+
+Status:
+
+```text
+100 chars
+```
+
+Message:
+
+```text
+2000 chars
+```
+
+---
+
+# 78. Profanity / Moderation
+
+Can be V2.
+
+Potential:
+
+```text
+Report User
+Report Message
+Mute
+Block
+```
+
+Do not make it required for first implementation.
+
+---
+
+# 79. Qt Project Structure
+
+Recommended:
+
+```text
+src/
+│
+├── auth/
+│   ├── AuthManager.h
+│   ├── AuthManager.cpp
+│   ├── SessionManager.h
+│   └── SessionManager.cpp
+│
+├── social/
+│   ├── SocialManager.h
+│   ├── SocialManager.cpp
+│   ├── FriendManager.h
+│   ├── FriendManager.cpp
+│   ├── ChatManager.h
+│   ├── ChatManager.cpp
+│   ├── PresenceManager.h
+│   └── PresenceManager.cpp
+│
+├── voice/
+│   ├── VoiceCallManager.h
+│   ├── VoiceCallManager.cpp
+│   ├── WebRTCManager.h
+│   └── WebRTCManager.cpp
+│
+├── api/
+│   ├── SupabaseClient.h
+│   ├── SupabaseClient.cpp
+│   ├── RealtimeClient.h
+│   └── RealtimeClient.cpp
+│
+├── models/
+│   ├── UserProfile.h
+│   ├── Friend.h
+│   ├── Message.h
+│   └── Call.h
+│
+└── ui/
+    ├── LoginPage
+    ├── RegisterPage
+    ├── SocialPage
+    ├── ChatWidget
+    ├── FriendRow
+    ├── FriendRequestWidget
+    ├── CallOverlay
+    └── ProfilePopup
+```
+
+---
+
+# 80. Core C++ Managers
+
+## AuthManager
+
+Responsible for:
+
+```text
+signUp
+signIn
+logout
+refreshToken
+currentUser
+forgotPassword
+sessionChanged
+```
+
+---
+
+# 81. FriendManager
+
+Functions:
+
+```cpp
+searchUsers()
+sendFriendRequest()
+cancelFriendRequest()
+acceptFriendRequest()
+declineFriendRequest()
+removeFriend()
+blockUser()
+getFriends()
+getPendingRequests()
+```
+
+---
+
+# 82. ChatManager
+
+Functions:
+
+```cpp
+openConversation()
+fetchMessages()
+sendMessage()
+markAsRead()
+subscribeMessages()
+unsubscribeConversation()
+setTyping()
+```
+
+Signals:
+
+```cpp
+messageReceived()
+messageSent()
+messageRead()
+typingChanged()
+```
+
+---
+
+# 83. PresenceManager
+
+Functions:
+
+```cpp
+connect()
+setOnline()
+setInGame()
+setAway()
+setOffline()
+updatePresence()
+subscribeFriends()
+```
+
+---
+
+# 84. VoiceCallManager
+
+Functions:
+
+```cpp
+startCall()
+acceptCall()
+declineCall()
+endCall()
+mute()
+unmute()
+setInputDevice()
+setOutputDevice()
+```
+
+Signals:
+
+```cpp
+incomingCall()
+callConnected()
+callEnded()
+callFailed()
+```
+
+---
+
+# 85. SupabaseClient
+
+Responsible for normal HTTP APIs:
+
+```text
+REST
+Auth
+RPC
+Edge Functions
+```
+
+Likely use:
+
+```text
+QNetworkAccessManager
+```
+
+---
+
+# 86. Realtime Client
+
+Supabase Realtime uses WebSockets.
+
+Qt:
+
+```text
+QWebSocket
+```
+
+Responsibilities:
+
+```text
+connect websocket
+authenticate socket
+join channels
+receive events
+presence
+broadcast
+postgres changes
+reconnect
+heartbeat
+```
+
+---
+
+# 87. Network Failure
+
+Launcher must handle:
+
+```text
+internet disconnected
+Supabase unavailable
+Realtime disconnected
+token expired
+```
+
+UI example:
+
+```text
+Reconnecting...
+```
+
+Do not crash.
+
+---
+
+# 88. Realtime Reconnect
+
+Use retry:
+
+```text
+1 sec
+2 sec
+5 sec
+10 sec
+30 sec
+```
+
+max.
+
+After reconnect:
+
+```text
+refresh session
+rejoin channels
+restore presence
+sync missed messages
+```
+
+---
+
+# 89. Offline Messages
+
+Messages are database-backed.
+
+If B offline:
+
+```text
+A sends
+ ↓
+Database saves
+ ↓
+B logs in later
+ ↓
+B sees message
+```
+
+So launcher doesn't need custom offline message server.
+
+---
+
+# 90. Chat Local Cache
+
+Optional but recommended.
+
+Use:
+
+```text
+SQLite local cache
+```
+
+for recent conversations.
+
+This gives:
+
+```text
+fast startup
+less DB loading
+offline history
+```
+
+But cloud database remains source of truth.
+
+---
+
+# 91. Optimistic Sending
+
+When user clicks Send:
+
+Immediately display:
+
+```text
+Sending...
+```
+
+Then backend confirms:
+
+```text
+Sent
+```
+
+If fail:
+
+```text
+Retry
+```
+
+This makes chat feel fast.
+
+---
+
+# 92. Message IDs
+
+Use UUID generated client or DB.
+
+Client-generated UUID can help avoid duplicate messages after retry.
+
+---
+
+# 93. Time
+
+Database always stores:
+
+```text
+UTC timestamptz
+```
+
+Client converts to local system time.
+
+---
+
+# 94. Voice Library
+
+For Qt/C++, choose WebRTC-compatible implementation.
+
+Options can include native WebRTC integration or another maintained wrapper.
+
+The implementation must support:
+
+```text
+microphone capture
+Opus audio
+ICE
+STUN
+TURN
+echo cancellation
+device selection
+```
+
+Do not invent a custom UDP voice protocol.
+
+---
+
+# 95. Codec
+
+Preferred:
+
+```text
+Opus
+```
+
+WebRTC typically handles this naturally.
+
+---
+
+# 96. Voice Quality
+
+Recommended:
+
+```text
+Mono voice
+48 kHz internally
+Opus
+adaptive bitrate
+```
+
+Priority:
+
+```text
+clarity
+low latency
+stability
+```
+
+not studio quality.
+
+---
+
+# 97. Call Timeout
+
+Outgoing call:
+
+```text
+30 sec ringing
+```
+
+then:
+
+```text
+No Answer
+```
+
+---
+
+# 98. Busy State
+
+If receiver already in call:
+
+Caller sees:
+
+```text
+User is currently busy.
+```
+
+---
+
+# 99. Concurrent Calls
+
+V1:
+
+```text
+1 active call per user
+```
+
+No group calls yet.
+
+---
+
+# 100. Home Integration
+
+Your current Home Page stays mostly unchanged.
+
+Friends panel becomes:
+
+```text
+FRIENDS                         View More ↗
+
+[avatar] whoap
+         In Launcher
+
+[avatar] Ender0809
+         Playing Minecraft
+```
+
+Click:
+
+```text
+Open Social page + selected chat
+```
+
+---
+
+# 101. UI Design Language
+
+Use current PeraClient design.
+
+Requirements:
+
+```text
+Dark premium interface
+Red accent matching logo
+Rounded cards
+Thin borders
+Strong spacing
+Smooth hover states
+No huge empty areas
+No generic Windows controls
+```
+
+---
+
+# 102. Colors
+
+Use existing PeraClient theme variables rather than hardcode everywhere.
+
+For example:
+
+```text
+Background
+#080B0D
+
+Card
+#101417
+
+Secondary
+#151A1E
+
+Primary Red
+existing Pera red
+
+Text Primary
+#FFFFFF
+
+Text Secondary
+#9AA3AA
+```
+
+Exact existing launcher colors should be reused from the project's theme.
+
+---
+
+# 103. Status Colors
+
+Can use:
+
+```text
+Online = green
+Away = yellow
+In Game = red/Pera accent
+Offline = gray
+```
+
+Keep subtle.
+
+---
+
+# 104. Animations
+
+Add:
+
+```text
+hover transitions
+fade transitions
+incoming notification animation
+call overlay transition
+message animation
+```
+
+Duration:
+
+```text
+150–250ms
+```
+
+Avoid over-animation.
+
+---
+
+# 105. Loading States
+
+Never leave blank screen.
+
+Examples:
+
+```text
+Loading friends...
+Connecting...
+Loading messages...
+Searching players...
+```
+
+Skeleton loaders can be used.
+
+---
+
+# 106. Empty States
+
+No friends:
+
+```text
+No friends yet
+
+Search for a player and start chatting.
+```
+
+No requests:
+
+```text
+No pending friend requests.
+```
+
+No messages:
+
+```text
+Start a conversation with whoap.
+```
+
+---
+
+# 107. Error States
+
+Examples:
+
+```text
+Username already taken.
+```
+
+```text
+Invalid email or password.
+```
+
+```text
+Player not found.
+```
+
+```text
+Friend request already sent.
+```
+
+```text
+This user has blocked you.
+```
+
+```text
+Unable to connect to voice call.
+```
+
+---
+
+# 108. Authentication Security
+
+Password rules minimum:
+
+```text
+8 characters
+```
+
+Recommended:
+
+```text
+8+
+uppercase/lowercase optional
+number optional
+```
+
+Do not make password rules unnecessarily annoying.
+
+---
+
+# 109. Email Verification
+
+Recommended:
+
+```text
+Verify email before full social access
+```
+
+Could allow launcher entry but restrict social actions until verification.
+
+---
+
+# 110. Forgot Password
+
+Page:
+
+```text
+Enter email
+[ SEND RESET LINK ]
+```
+
+Supabase sends email.
+
+---
+
+# 111. Logout
+
+Logout should:
+
+```text
+set offline
+leave realtime
+end active call
+clear tokens
+return to login
+```
+
+---
+
+# 112. Delete Account
+
+Later settings feature.
+
+Require confirmation.
+
+Backend should remove/anonymize related social data according to chosen policy.
+
+---
+
+# 113. User Search Privacy
+
+Search only returns:
+
+```text
+username
+display name
+avatar
+friend status
+```
+
+Never:
+
+```text
+email
+IP
+auth details
+tokens
+```
+
+---
+
+# 114. IP Privacy
+
+Do not expose user's IP through Supabase.
+
+Important note:
+
+Direct P2P WebRTC may expose peer network information depending on connection behavior.
+
+Using TURN relay can reduce direct exposure.
+
+For stronger privacy, calls can be configured to prefer/require relay.
+
+---
+
+# 115. Recommended Voice Privacy Option
+
+Future:
+
+```text
+Direct connection
+Relay preferred
+Relay only
+```
+
+For PeraClient, simpler production option:
+
+```text
+TURN fallback mandatory
+```
+
+---
+
+# 116. Anti Abuse
+
+Implement:
+
+```text
+block
+mute
+rate limits
+request limits
+call limits
+```
+
+Later:
+
+```text
+report
+moderator tools
+```
+
+---
+
+# 117. Friend Count Limit
+
+Recommended initial max:
+
+```text
+250 friends
+```
+
+Can increase later.
+
+---
+
+# 118. Pending Request Limit
+
+Recommended:
+
+```text
+100 pending received
+50 pending sent
+```
+
+Stops abuse.
+
+---
+
+# 119. Message Database Indexes
+
+Indexes:
+
+```sql
+messages(sender_id)
+messages(receiver_id)
+messages(created_at)
+
+friend_requests(sender_id)
+friend_requests(receiver_id)
+
+friendships(user1_id)
+friendships(user2_id)
+
+profiles(username)
+```
+
+For chat query, consider composite indexes.
+
+---
+
+# 120. Search
+
+Do not use:
+
+```text
+%query%
+```
+
+on a huge table forever.
+
+V1 okay for small scale.
+
+Later add:
+
+```text
+prefix search
+trigram search
+```
+
+---
+
+# 121. Unique Username
+
+Use case-insensitive uniqueness.
+
+Meaning:
+
+```text
+UG_PlayzZ
+ug_playzz
+Ug_PlayzZ
+```
+
+should not become different users.
+
+Use PostgreSQL strategy such as normalized username.
+
+Store:
+
+```text
+username
+username_normalized
+```
+
+Example:
+
+```text
+UG_PlayzZ
+ug_playzz
+```
+
+Unique index on normalized.
+
+---
+
+# 122. Friend Request RPC
+
+Recommended database RPC:
+
+```text
+send_friend_request(target_user)
+```
+
+It checks:
+
+```text
+not self
+not blocked
+not already friends
+no pending duplicate
+limits
+```
+
+This is better than trusting client.
+
+---
+
+# 123. Accept Friend RPC
+
+```text
+accept_friend_request(request_id)
+```
+
+Transaction:
+
+```text
+verify receiver
+update request
+create friendship
+```
+
+All atomic.
+
+---
+
+# 124. Remove Friend RPC
+
+```text
+remove_friend(friend_id)
+```
+
+Delete friendship safely.
+
+---
+
+# 125. Block RPC
+
+```text
+block_user(user_id)
+```
+
+Transaction:
+
+```text
+create block
+remove friendship
+cancel requests
+```
+
+---
+
+# 126. Send Message RPC
+
+Can either use direct insert under RLS or RPC.
+
+For stronger control:
+
+```text
+send_message(receiver, content)
+```
+
+Server validates:
+
+```text
+friendship
+block state
+length
+rate limit
+```
+
+---
+
+# 127. Supabase Edge Functions
+
+Useful for:
+
+```text
+TURN credentials
+rate limiting
+account utilities
+future moderation
+push notifications
+```
+
+---
+
+# 128. Environment Configuration
+
+Example:
+
+```text
+PERA_SUPABASE_URL
+PERA_SUPABASE_PUBLIC_KEY
+TURN_URL
+APP_VERSION
+```
+
+Do not put secrets client-side.
+
+---
+
+# 129. Development Environment
+
+Have separate Supabase projects:
+
+```text
+Development
+Production
+```
+
+Avoid testing against production users.
+
+---
+
+# 130. Logging
+
+Log:
+
+```text
+login success/failure
+realtime connect
+message send error
+call state
+WebRTC connection error
+```
+
+Never log:
+
+```text
+password
+full access token
+refresh token
+private auth headers
+```
+
+---
+
+# 131. Crash Handling
+
+Social failure must not break launcher.
+
+Example:
+
+```text
+Supabase down
+```
+
+PeraClient should still allow Minecraft launching where possible.
+
+Display:
+
+```text
+Social services temporarily unavailable.
+```
+
+---
+
+# 132. Startup Performance
+
+Do not block entire Home while loading social data.
+
+Sequence:
+
+```text
+Home opens
+ ↓
+Friends widget skeleton
+ ↓
+Friends loaded async
+```
+
+---
+
+# 133. Threading
+
+Network requests must not block Qt UI thread.
+
+Use:
+
+```text
+async Qt network APIs
+signals/slots
+```
+
+Voice processing must also avoid blocking UI thread.
+
+---
+
+# 134. MVC / MVVM Style Separation
+
+Do not put Supabase code directly inside buttons.
+
+Bad:
+
+```text
+Button clicked → huge network code
+```
+
+Good:
+
+```text
+UI
+ ↓
+Manager
+ ↓
+Service/API
+ ↓
+Supabase
+```
+
+---
+
+# 135. Model Example
+
+```cpp
+struct UserProfile {
+    QString id;
+    QString username;
+    QString displayName;
+    QString avatarUrl;
+    QString minecraftUsername;
+    QDateTime lastSeen;
+};
+```
+
+---
+
+# 136. Friend Model
+
+```cpp
+struct Friend {
+    UserProfile profile;
+    QString presence;
+    QString activity;
+    int unreadCount;
+};
+```
+
+---
+
+# 137. Message Model
+
+```cpp
+struct Message {
+    QString id;
+    QString senderId;
+    QString receiverId;
+    QString text;
+    QDateTime createdAt;
+    QDateTime readAt;
+};
+```
+
+---
+
+# 138. Call Model
+
+```cpp
+struct Call {
+    QString id;
+    QString callerId;
+    QString receiverId;
+    QString state;
+    QDateTime startedAt;
+};
+```
+
+---
+
+# 139. Minimum Viable Product
+
+Do not build everything at once.
+
+## Phase 1
+
+```text
+Supabase setup
+Register
+Login
+Profiles
+Session persistence
+```
+
+## Phase 2
+
+```text
+User search
+Friend requests
+Accept/decline
+Friends list
+```
+
+## Phase 3
+
+```text
+Realtime text chat
+Unread messages
+Read receipt
+Typing
+```
+
+## Phase 4
+
+```text
+Presence
+Online status
+Minecraft status
+```
+
+## Phase 5
+
+```text
+Voice call
+WebRTC
+STUN
+TURN
+```
+
+## Phase 6
+
+```text
+Polish
+Notifications
+Block
+Settings
+Error handling
+```
+
+---
+
+# 140. Phase 1 Acceptance Criteria
+
+User can:
+
+```text
+Create account
+Login
+Logout
+Restart launcher
+Remain logged in
+See own profile
+```
+
+No password stored in plaintext.
+
+---
+
+# 141. Phase 2 Acceptance Criteria
+
+User can:
+
+```text
+search username
+send request
+receive request instantly
+accept
+decline
+remove friend
+```
+
+Duplicate requests blocked.
+
+---
+
+# 142. Phase 3 Acceptance Criteria
+
+Two friends can:
+
+```text
+open chat
+send messages
+receive instantly
+view history
+see unread count
+see read status
+see typing
+```
+
+Messages survive launcher restart.
+
+---
+
+# 143. Phase 4 Acceptance Criteria
+
+Friends can see:
+
+```text
+Online
+Offline
+In Launcher
+Playing Minecraft
+Last Seen
+```
+
+Status updates automatically.
+
+---
+
+# 144. Phase 5 Acceptance Criteria
+
+Two friends can:
+
+```text
+call
+receive call
+accept
+decline
+talk
+mute
+end
+```
+
+Works across different networks with TURN fallback.
+
+---
+
+# 145. Phase 6 Acceptance Criteria
+
+System has:
+
+```text
+block
+notifications
+reconnect
+proper error messages
+voice settings
+account settings
+polished animations
+```
+
+---
+
+# 146. Important Edge Cases
+
+Handle:
+
+```text
+user sends request then blocks
+friend removed while chat open
+user logs in from two launchers
+message arrives during disconnect
+caller closes launcher
+receiver disconnects while ringing
+token expires during chat
+username changed
+internet drops during call
+TURN fails
+Supabase realtime reconnects
+```
+
+---
+
+# 147. Multiple Devices
+
+For V1 allow same account on multiple devices.
+
+Presence should handle multiple sessions carefully.
+
+Better logic:
+
+```text
+user offline only if zero active sessions
+```
+
+---
+
+# 148. Duplicate Messages
+
+Realtime reconnect can sometimes cause duplicate processing.
+
+Deduplicate by:
+
+```text
+message UUID
+```
+
+---
+
+# 149. Message Retry
+
+If send fails:
+
+```text
+Message failed
+[ Retry ]
+```
+
+Retry must not create duplicate.
+
+---
+
+# 150. Call Reconnect
+
+V1:
+
+If call connection is lost significantly:
+
+```text
+end call
+```
+
+Don't overcomplicate automatic call recovery initially.
+
+---
+
+# 151. Data Retention
+
+Recommended initial:
+
+```text
+messages retained
+call history retained
+friend requests retained or periodically cleaned
+presence not permanently retained
+```
+
+---
+
+# 152. Deleting Messages
+
+V1 optional.
+
+Could add:
+
+```text
+Delete for me
+```
+
+Later:
+
+```text
+Delete for everyone
+```
+
+Do not block first release on it.
+
+---
+
+# 153. Editing Messages
+
+V2.
+
+Not required for first release.
+
+---
+
+# 154. Group Chat
+
+V2.
+
+Do not design current tables too tightly around only direct chat if you know group chat is coming.
+
+For scalable architecture, later migrate to:
+
+```text
+conversations
+conversation_members
+messages
+```
+
+---
+
+# 155. Better Long-Term Chat Schema
+
+If you want future group chat from start, use:
+
+```sql
+conversations
+-----------------------------------------
+id
+type
+created_at
+```
+
+```sql
+conversation_members
+-----------------------------------------
+conversation_id
+user_id
+joined_at
+```
+
+```sql
+messages
+-----------------------------------------
+id
+conversation_id
+sender_id
+content
+created_at
+```
+
+For direct chat:
+
+```text
+type = direct
+```
+
+For future:
+
+```text
+type = group
+```
+
+### I recommend this architecture over `sender_id + receiver_id`.
+
+It will make future group chats much easier.
+
+---
+
+# 156. Recommended Final Database Model
+
+Use:
+
+```text
+profiles
+friend_requests
+friendships
+blocks
+
+conversations
+conversation_members
+messages
+
+calls
+notifications
+```
+
+This is the better production design.
+
+---
+
+# 157. Conversations Table
+
+```sql
+conversations
+-----------------------------------------
+id              uuid
+type            text
+created_at      timestamptz
+updated_at      timestamptz
+```
+
+Types:
+
+```text
+direct
+group
+```
+
+V1 uses only:
+
+```text
+direct
+```
+
+---
+
+# 158. Conversation Members
+
+```sql
+conversation_members
+-----------------------------------------
+conversation_id
+user_id
+joined_at
+last_read_at
+```
+
+This makes unread calculation easier.
+
+---
+
+# 159. Messages Final Schema
+
+```sql
+messages
+-----------------------------------------
+id
+conversation_id
+sender_id
+content
+message_type
+created_at
+edited_at
+deleted_at
+```
+
+---
+
+# 160. Direct Conversation Creation
+
+When friendship accepted:
+
+Could either create conversation immediately or when first message is sent.
+
+I recommend:
+
+```text
+create on first message
+```
+
+to avoid unnecessary rows.
+
+---
+
+# 161. Direct Conversation Constraint
+
+There must be only one direct conversation between the same two users.
+
+Handle server side.
+
+---
+
+# 162. Future Features This Supports
+
+With this PRD architecture later PeraClient can add:
+
+```text
+Group chats
+Minecraft parties
+Party voice
+Server invites
+Join friend
+Rich presence
+Guilds
+Clans
+Shared screenshots
+Cosmetic sharing
+Launcher announcements
+```
+
+without rewriting entire backend.
+
+---
+
+# 163. Codex Build Order
+
+Give Codex this exact implementation order:
+
+```text
+1. Inspect existing PeraClient Qt project.
+2. Do not redesign existing Home UI.
+3. Extract reusable theme values.
+4. Create Supabase client service.
+5. Implement AuthManager.
+6. Build Login/Register screens.
+7. Implement session persistence.
+8. Build database schema + SQL migrations.
+9. Add profiles.
+10. Implement FriendManager.
+11. Add Social sidebar item.
+12. Build Social page.
+13. Connect Home Friends widget.
+14. Add Realtime client.
+15. Implement direct conversations.
+16. Implement messages.
+17. Implement unread/read state.
+18. Implement typing.
+19. Implement presence.
+20. Integrate game status.
+21. Implement block/unfriend.
+22. Implement voice signaling.
+23. Integrate WebRTC.
+24. Configure STUN/TURN.
+25. Add voice settings.
+26. Add notifications.
+27. Test reconnect/error cases.
+28. Polish UI.
+```
+
+---
+
+# 164. Codex Rules
+
+Tell Codex:
+
+```text
+Do not rewrite unrelated launcher code.
+
+Do not change current Play page design.
+
+Do not remove existing features.
+
+Follow existing PeraClient dark/red design.
+
+Use reusable widgets/components.
+
+Use async networking.
+
+Do not block UI thread.
+
+Never store passwords.
+
+Never include Supabase service_role key.
+
+Enable RLS.
+
+Do not trust client-side friendship checks.
+
+Validate important actions server-side.
+
+Keep code modular.
+
+Do not use fake/dummy data in final implementation.
+
+Do not silently ignore errors.
+
+Add useful logging.
+
+Ensure the app still builds after every phase.
+```
+
+---
+
+# 165. Definition of Done
+
+The social system is considered complete when:
+
+```text
+Two fresh PeraClient installations
+        ↓
+User A registers
+User B registers
+        ↓
+A searches B
+        ↓
+A sends request
+        ↓
+B instantly receives it
+        ↓
+B accepts
+        ↓
+Both appear as friends
+        ↓
+A sends message
+        ↓
+B instantly receives it
+        ↓
+B replies
+        ↓
+A sees reply
+        ↓
+Both can see online/game status
+        ↓
+A calls B
+        ↓
+B accepts
+        ↓
+Both can talk
+        ↓
+Either ends call
+        ↓
+Call closes correctly
+```
+
+Aur launcher restart ke baad:
+
+```text
+account stays logged in
+friends remain
+messages remain
+```
